@@ -60,6 +60,10 @@ DEB_LEVEL=9
 LICENSES_HTML=""
 LAYER_TARGET=x86_64-unknown-linux-gnu
 LAYER_GLIBC=2.31
+# Local Ubuntu builds target the host glibc instead of the release baseline.
+if [ "${HYDRA_NOBLE_DEB:-0}" = 1 ]; then
+  LAYER_GLIBC=2.39
+fi
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT=$2; shift 2 ;;
@@ -159,6 +163,9 @@ BIN="$TARGET/$PROFILE/hydra"
 [ -x "$BIN" ] || { echo "no $PROFILE build at $BIN" >&2; exit 1; }
 
 LAYER="$TARGET/$LAYER_TARGET/$PROFILE/libhydra_overlay_vulkan.so"
+if [ "${HYDRA_NOBLE_DEB:-0}" = 1 ]; then
+  LAYER="$TARGET/overlay/release/libhydra_overlay_vulkan.so"
+fi
 [ -f "$LAYER" ] || { echo "no overlay Vulkan layer at $LAYER" >&2; exit 1; }
 bash "$HERE/check-glibc.sh" "$LAYER" "$LAYER_GLIBC"
 
@@ -368,8 +375,22 @@ if want deb; then
   cp -a "$PAYLOAD" "$DEB_ROOT$PREFIX"
   # shellcheck disable=SC2016
   patchelf --set-rpath '$ORIGIN:$ORIGIN/lib' "$DEB_ROOT$PREFIX/hydra"
-  ln -s "$PREFIX/hydra" "$DEB_ROOT/usr/bin/hydra-neo"
-  desktop_file "$PREFIX/hydra" > "$DEB_ROOT/usr/share/applications/hydra-neo.desktop"
+  desktop_exec="$PREFIX/hydra"
+  if [ "${HYDRA_NOBLE_DEB:-0}" = 1 ]; then
+    cat > "$DEB_ROOT/usr/bin/hydra-neo" <<'LAUNCH'
+#!/bin/sh
+if [ -x /usr/local/lib/hydra/srt-bwrap ]; then
+  export PRESSURE_VESSEL_BWRAP=/usr/local/lib/hydra/srt-bwrap
+fi
+exec /opt/hydra-neo/hydra "$@"
+LAUNCH
+    chmod 755 "$DEB_ROOT/usr/bin/hydra-neo"
+    VERSION="$VERSION+local1"
+    desktop_exec=/usr/bin/hydra-neo
+  else
+    ln -s "$PREFIX/hydra" "$DEB_ROOT/usr/bin/hydra-neo"
+  fi
+  desktop_file "$desktop_exec" > "$DEB_ROOT/usr/share/applications/hydra-neo.desktop"
   cp "$ICON" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/hydra-neo.png"
   chmod 644 "$DEB_ROOT/usr/share/applications/hydra-neo.desktop" \
     "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/hydra-neo.png"
